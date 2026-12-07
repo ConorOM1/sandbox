@@ -222,6 +222,7 @@ jobs:
       pr_url: ${{ steps.pr.outputs.pr_url }}
       pr_number: ${{ steps.pr.outputs.pr_number }}
       promo_branch: ${{ steps.branch.outputs.promo_branch }}
+      merged: ${{ steps.pr.outputs.merged }}
     steps:
       - name: Require GitHub App credentials
         env:
@@ -337,7 +338,7 @@ jobs:
               "| Target | \`${TARGET_BRANCH}\` |" \
               "| Gate | [workflow run](${RUN_URL}) |" \
               "" \
-              "The PR branch is pinned to the tested commit, so later pushes to \`${SOURCE_BRANCH}\` cannot change what merges here. Auto-merge is armed; the target branch's required checks and approvals still apply." \
+              "The PR branch is pinned to the tested commit, so later pushes to \`${SOURCE_BRANCH}\` cannot change what merges here. Auto-merge is armed when the target branch has requirements; otherwise the PR merges immediately." \
               "" \
               "_Created by \`.github/workflows/sync-main.yml\`._")"
             PR_URL="$(gh pr create --repo "$REPO" \
@@ -351,16 +352,35 @@ jobs:
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
           echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
 
-          # Arm auto-merge (idempotent).
+          # Merge behavior (idempotent):
+          #   - already merged         -> done
+          #   - auto-merge already on  -> done
+          #   - PR is clean            -> merge directly (GitHub refuses
+          #                               --auto when nothing blocks the PR)
+          #   - otherwise              -> arm auto-merge; its requirements gate it
           STATE="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json state --jq .state)"
+          ARMED="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json autoMergeRequest --jq '.autoMergeRequest != null')"
+          MERGED="false"
           if [[ "$STATE" == "MERGED" ]]; then
             echo "PR already merged"
-          elif gh pr view "$PR_NUMBER" --repo "$REPO" --json autoMergeRequest --jq '.autoMergeRequest != null' | grep -qx true; then
+            MERGED="true"
+          elif [[ "$ARMED" == "true" ]]; then
             echo "Auto-merge already armed"
+          elif gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --merge; then
+            echo "Auto-merge armed"
           else
-            gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --merge \
-              || fail "Could not arm auto-merge on PR #$PR_NUMBER ($PR_URL). The PR was opened; check the target branch's auto-merge/merge-method settings."
+            MERGE_STATUS="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json mergeStateStatus --jq .mergeStateStatus)"
+            if [[ "$MERGE_STATUS" == "CLEAN" ]]; then
+              echo "PR is already mergeable; merging directly"
+              gh pr merge "$PR_NUMBER" --repo "$REPO" --merge \
+                || fail "Could not merge PR #$PR_NUMBER ($PR_URL)."
+              MERGED="true"
+            else
+              fail "Could not arm auto-merge on PR #$PR_NUMBER ($PR_URL); merge state is $MERGE_STATUS."
+            fi
           fi
+
+          echo "merged=$MERGED" >> "$GITHUB_OUTPUT"
 
   notify-dispatch:
     name: Post dispatch result to Slack
@@ -374,6 +394,7 @@ jobs:
         env:
           VALIDATE_RESULT: ${{ needs.validate.result }}
           PROMOTE_RESULT: ${{ needs.promote.result }}
+          MERGED: ${{ needs.promote.outputs.merged }}
           ALREADY_PROMOTED: ${{ needs.validate.outputs.already_promoted }}
           COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
           SHORT_SHA: ${{ needs.validate.outputs.short_sha }}
@@ -396,6 +417,10 @@ jobs:
             ICON=":information_source:"
             SUMMARY="*Promotion no-op*"
             DETAIL="\`${TARGET_BRANCH}\` already contains \`${SHORT_SHA}\`."
+          elif [[ "$PROMOTE_RESULT" == "success" && "$MERGED" == "true" ]]; then
+            ICON=":white_check_mark:"
+            SUMMARY="*Promotion merged*"
+            DETAIL="\`${SHORT_SHA}\` is now on \`${TARGET_BRANCH}\`."
           elif [[ "$PROMOTE_RESULT" == "success" ]]; then
             ICON=":white_check_mark:"
             SUMMARY="*Promotion PR armed*"
