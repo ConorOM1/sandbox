@@ -33,7 +33,7 @@ name: Sync main
 #   POST /repos/{owner}/{repo}/dispatches
 #   { "event_type": "sync-main",
 #     "client_payload": { "commit_sha": "<40-char sha>",
-#                         "source_branch": "integration",
+#                         "source_branch": "dev",
 #                         "target_branch": "main" } }
 #   `source_branch` / `target_branch` are optional and default to the values
 #   below. A human can re-dispatch manually from the Actions tab, or via the
@@ -61,7 +61,7 @@ on:
       source_branch:
         description: 'Branch containing the tested commit'
         required: true
-        default: integration
+        default: dev
         type: string
       target_branch:
         description: 'Branch to promote into'
@@ -93,7 +93,7 @@ env:
 
   # Dispatch inputs: workflow_dispatch first, then repository_dispatch payload.
   COMMIT_SHA: ${{ github.event.inputs.commit_sha || github.event.client_payload.commit_sha }}
-  SOURCE_BRANCH: ${{ github.event.inputs.source_branch || github.event.client_payload.source_branch || 'integration' }}
+  SOURCE_BRANCH: ${{ github.event.inputs.source_branch || github.event.client_payload.source_branch || 'dev' }}
   TARGET_BRANCH: ${{ github.event.inputs.target_branch || github.event.client_payload.target_branch || 'main' }}
   CONFIRM_INPUT: ${{ github.event.inputs.confirm || '' }}
 
