@@ -45,7 +45,7 @@ name: Sync main
 #   - manual dispatch requires the confirmation string PROMOTE
 #   - commit_sha must be a full 40-character lowercase SHA
 #   - source and target must exist, and differ
-#   - commit_sha must be the current tip of source_branch
+#   - commit_sha must be on source_branch (an ancestor of its tip)
 #   - target must be an ancestor of commit_sha (fast-forward only)
 #   - if target already contains commit_sha, the run is a no-op success
 #
@@ -176,18 +176,18 @@ jobs:
             "+refs/heads/${SOURCE_BRANCH}:refs/remotes/origin/${SOURCE_BRANCH}" \
             "+refs/heads/${TARGET_BRANCH}:refs/remotes/origin/${TARGET_BRANCH}"
 
-          # --- 6. The tested commit is the source tip -----------------------
+          # --- 6. The tested commit is on the source branch ------------------
           SOURCE_TIP="$(git rev-parse "origin/${SOURCE_BRANCH}")"
           TARGET_TIP="$(git rev-parse "origin/${TARGET_BRANCH}")"
           echo "source tip: $SOURCE_TIP"
           echo "target tip: $TARGET_TIP"
           echo "candidate:  $COMMIT_SHA"
 
-          if [[ "$SOURCE_TIP" != "$COMMIT_SHA" ]]; then
-            fail "commit_sha $COMMIT_SHA is not the tip of '$SOURCE_BRANCH' ($SOURCE_TIP). Refusing to promote an untested tip."
-          fi
           git cat-file -e "${COMMIT_SHA}^{commit}" 2>/dev/null \
             || fail "commit_sha $COMMIT_SHA is not present after fetch"
+          if ! git merge-base --is-ancestor "$COMMIT_SHA" "$SOURCE_TIP"; then
+            fail "commit_sha $COMMIT_SHA is not on '$SOURCE_BRANCH' ($SOURCE_TIP). Refusing to promote a commit the source branch does not contain."
+          fi
 
           # --- 7. Idempotent no-op ------------------------------------------
           if git merge-base --is-ancestor "$COMMIT_SHA" "$TARGET_TIP"; then
@@ -275,8 +275,10 @@ jobs:
 
           SOURCE_TIP="$(git rev-parse "origin/${SOURCE_BRANCH}")"
           TARGET_TIP="$(git rev-parse "origin/${TARGET_BRANCH}")"
-          [[ "$SOURCE_TIP" == "$COMMIT_SHA" ]] \
-            || fail "Source tip moved to $SOURCE_TIP after validation; refusing to promote $COMMIT_SHA"
+          git cat-file -e "${COMMIT_SHA}^{commit}" 2>/dev/null \
+            || fail "commit_sha $COMMIT_SHA is not present after fetch"
+          git merge-base --is-ancestor "$COMMIT_SHA" "$SOURCE_TIP" \
+            || fail "Source branch '$SOURCE_BRANCH' no longer contains $COMMIT_SHA; refusing to promote it"
           git merge-base --is-ancestor "$TARGET_TIP" "$COMMIT_SHA" \
             || fail "Target moved and is no longer an ancestor of $COMMIT_SHA; refusing to force"
 
