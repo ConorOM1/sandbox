@@ -24,8 +24,9 @@ name: Sync main
 #      them on dispatch). Do not change the job logic.
 #   3. Create a GitHub App installed on the repository with Contents: write,
 #      Pull requests: write, and Workflows: write (candidate commits may touch
-#      `.github/workflows/`), and store `PROMOTION_APP_ID` /
-#      `PROMOTION_APP_PRIVATE_KEY` as repository (or org) secrets.
+#      `.github/workflows/`). Store its private key as the
+#      `PROMOTION_APP_PRIVATE_KEY` secret and put its public Client ID in the
+#      `client-id` input below. Replace the Client ID when copying this file.
 #   4. Optionally set `SLACK_WEBHOOK_URL_PROMOTION` for the audit trail.
 #   See docs/sync-main.md for the full onboarding guide.
 #
@@ -226,21 +227,24 @@ jobs:
     steps:
       - name: Require GitHub App credentials
         env:
-          APP_ID: ${{ vars.PROMOTION_APP_ID || secrets.PROMOTION_APP_ID || secrets.CLAUDE_APP_ID }}
-          APP_PRIVATE_KEY: ${{ secrets.PROMOTION_APP_PRIVATE_KEY || secrets.CLAUDE_APP_PRIVATE_KEY }}
+          APP_PRIVATE_KEY: ${{ secrets.PROMOTION_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          if [[ -z "$APP_ID" || -z "$APP_PRIVATE_KEY" ]]; then
-            echo "::error::Promotion needs a GitHub App token so checks run on the PR and auto-merge can arm. Set PROMOTION_APP_ID and PROMOTION_APP_PRIVATE_KEY (see docs/sync-main.md)."
+          if [[ -z "$APP_PRIVATE_KEY" ]]; then
+            echo "::error::Promotion needs PROMOTION_APP_PRIVATE_KEY (the GitHub App's private key) so checks run on the PR and auto-merge can arm. See docs/sync-main.md."
             exit 1
           fi
 
       - name: Create GitHub App token
         id: app-token
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         with:
-          app-id: ${{ vars.PROMOTION_APP_ID || secrets.PROMOTION_APP_ID || secrets.CLAUDE_APP_ID }}
-          private-key: ${{ secrets.PROMOTION_APP_PRIVATE_KEY || secrets.CLAUDE_APP_PRIVATE_KEY }}
+          # Public Client ID for https://github.com/apps/rhoai-dashboard-sync-main.
+          # Not a secret. Replace it when copying this workflow elsewhere.
+          client-id: Iv23li566fE4v92roPnW
+          private-key: ${{ secrets.PROMOTION_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
           # Candidate commits may touch .github/workflows/; pushing them needs
