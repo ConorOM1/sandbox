@@ -42,7 +42,7 @@ name: Sync main
 #
 # Guards (all refusals are hard failures, never forced):
 #   - dispatch ref must be the repository default branch
-#   - manual dispatch requires the confirmation string PROMOTE
+#   - manual dispatch requires the confirmation string SYNC_MAIN
 #   - commit_sha must be a full 40-character lowercase SHA
 #   - source and target must exist, and differ
 #   - commit_sha must be on source_branch (an ancestor of its tip)
@@ -70,7 +70,7 @@ on:
         default: main
         type: string
       confirm:
-        description: 'Type PROMOTE to confirm a manual promotion'
+        description: 'Type SYNC_MAIN to confirm a manual promotion'
         required: true
         type: string
   repository_dispatch:
@@ -138,8 +138,8 @@ jobs:
           fi
 
           # --- 2. Manual confirmation ---------------------------------------
-          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$CONFIRM_INPUT" != "PROMOTE" ]]; then
-            fail "Manual dispatch requires confirm=PROMOTE, got '$CONFIRM_INPUT'"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$CONFIRM_INPUT" != "SYNC_MAIN" ]]; then
+            fail "Manual dispatch requires confirm=SYNC_MAIN, got '$CONFIRM_INPUT'"
           fi
 
           # --- 3. Full SHA ---------------------------------------------------
