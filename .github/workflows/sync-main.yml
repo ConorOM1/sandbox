@@ -316,34 +316,65 @@ jobs:
           echo "already_promoted=$ALREADY_PROMOTED" >> "$GITHUB_OUTPUT"
           echo "fast_forwarded=$FAST_FORWARDED" >> "$GITHUB_OUTPUT"
 
-          # Close the gate PR (never merge it). Only when its head is the
-          # promoted SHA; if the source moved, leave it for the next gate.
+          # Resolve the gate PR. After the fast-forward GitHub may already
+          # have marked it merged (the target now contains its head); treat
+          # that as closed and never fail on it. Only annotate a PR whose head
+          # is the promoted SHA; if the source moved, leave it for the next
+          # gate.
           PR_NUMBER="${GATE_PR_INPUT:-}"
           if [[ -n "$PR_NUMBER" && ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
             fail "pr_number must be numeric, got '$PR_NUMBER'"
           fi
+
+          MOVED_PR=""
           if [[ -z "$PR_NUMBER" ]]; then
+            # The fast-forward may already have marked the gate PR merged, so
+            # search all states for a PR whose head is the promoted SHA.
             PR_NUMBER="$(gh pr list --repo "$REPO" \
-              --base "$TARGET_BRANCH" --head "$SOURCE_BRANCH" --state open \
+              --base "$TARGET_BRANCH" --head "$SOURCE_BRANCH" --state all \
               --json number,headRefOid \
-              | jq -r --arg sha "$COMMIT_SHA" '.[] | select(.headRefOid == $sha) | .number' \
-              | head -n1)"
+              | jq -r --arg sha "$COMMIT_SHA" \
+                  '[.[] | select(.headRefOid == $sha)] | sort_by(.number) | last | .number // empty')"
+            if [[ -z "$PR_NUMBER" ]]; then
+              MOVED_PR="$(gh pr list --repo "$REPO" \
+                --base "$TARGET_BRANCH" --head "$SOURCE_BRANCH" --state open \
+                --json number --jq '.[0].number // empty')"
+            fi
           fi
 
           CLOSED=""
           if [[ -n "$PR_NUMBER" ]]; then
-            PR_STATE="$(gh pr view "$PR_NUMBER" --repo "$REPO" \
+            PR_INFO="$(gh pr view "$PR_NUMBER" --repo "$REPO" \
               --json state,headRefOid --jq '"\(.state) \(.headRefOid)"')"
-            if [[ "$PR_STATE" == "OPEN $COMMIT_SHA" ]]; then
-              gh pr close "$PR_NUMBER" --repo "$REPO" \
-                --comment "Promoted ${COMMIT_SHA} to ${TARGET_BRANCH} (fast-forward). Commit: ${GITHUB_SERVER_URL}/${REPO}/commit/${COMMIT_SHA}"
-              CLOSED="$PR_NUMBER"
-              echo "Closed gate PR #$PR_NUMBER"
+            PR_STATE="${PR_INFO%% *}"
+            PR_HEAD="${PR_INFO#* }"
+            if [[ "$PR_HEAD" != "$COMMIT_SHA" ]]; then
+              echo "Gate PR #$PR_NUMBER left open: head $PR_HEAD is not the promoted SHA"
             else
-              echo "Gate PR #$PR_NUMBER not closed (state/head: $PR_STATE)"
+              MARKER="<!-- sync-main-promoted:${COMMIT_SHA} -->"
+              if gh pr view "$PR_NUMBER" --repo "$REPO" --json comments \
+                --jq '.comments[].body' | grep -qF "$MARKER"; then
+                echo "Gate PR #$PR_NUMBER already annotated"
+              else
+                if [[ "$PR_STATE" == "OPEN" ]]; then
+                  gh pr close "$PR_NUMBER" --repo "$REPO"
+                  echo "Closed gate PR #$PR_NUMBER"
+                else
+                  echo "Gate PR #$PR_NUMBER is already $PR_STATE (fast-forward satisfied it)"
+                fi
+                gh pr comment "$PR_NUMBER" --repo "$REPO" \
+                  --body "${MARKER} Promoted ${COMMIT_SHA} to ${TARGET_BRANCH} (fast-forward). Commit: ${GITHUB_SERVER_URL}/${REPO}/commit/${COMMIT_SHA}"
+                echo "Annotated gate PR #$PR_NUMBER"
+              fi
+              CLOSED="$PR_NUMBER"
             fi
-          else
-            echo "No matching gate PR to close"
+          fi
+
+          if [[ -z "$PR_NUMBER" && -n "$MOVED_PR" ]]; then
+            PR_NUMBER="$MOVED_PR"
+            echo "Gate PR #$PR_NUMBER left open: its head is not the promoted SHA"
+          elif [[ -z "$PR_NUMBER" ]]; then
+            echo "No gate PR to close"
           fi
 
           echo "gate_pr_closed=$CLOSED" >> "$GITHUB_OUTPUT"
