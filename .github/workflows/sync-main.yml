@@ -326,7 +326,7 @@ jobs:
             PR_NUMBER="$(gh pr list --repo "$REPO" \
               --base "$TARGET_BRANCH" --head "$SOURCE_BRANCH" --state open \
               --json number,headRefOid \
-              --jq --arg sha "$COMMIT_SHA" '.[] | select(.headRefOid == $sha) | .number' \
+              | jq -r --arg sha "$COMMIT_SHA" '.[] | select(.headRefOid == $sha) | .number' \
               | head -n1)"
           fi
 
