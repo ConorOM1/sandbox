@@ -357,8 +357,16 @@ jobs:
                 echo "Gate PR #$PR_NUMBER already annotated"
               else
                 if [[ "$PR_STATE" == "OPEN" ]]; then
-                  gh pr close "$PR_NUMBER" --repo "$REPO"
-                  echo "Closed gate PR #$PR_NUMBER"
+                  if ! CLOSE_ERR="$(gh pr close "$PR_NUMBER" --repo "$REPO" 2>&1)"; then
+                    if grep -qi "already merged" <<<"$CLOSE_ERR"; then
+                      echo "Gate PR #$PR_NUMBER was merged by the fast-forward"
+                    else
+                      echo "::error::$CLOSE_ERR"
+                      fail "Could not close gate PR #$PR_NUMBER"
+                    fi
+                  else
+                    echo "Closed gate PR #$PR_NUMBER"
+                  fi
                 else
                   echo "Gate PR #$PR_NUMBER is already $PR_STATE (fast-forward satisfied it)"
                 fi
