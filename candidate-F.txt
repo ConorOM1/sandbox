@@ -1,0 +1,1 @@
+candidate F (should be rejected on protected main)
